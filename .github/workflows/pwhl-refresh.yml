@@ -49,6 +49,10 @@ jobs:
         working-directory: model/Projects/PWHL_war
         run: python regen_2526.py
 
+      - name: Build 2026-27 WAR
+        working-directory: model/Projects/PWHL_war
+        run: python regen_2526.py 2026-27
+
       - name: Export pwhl-data.js
         working-directory: model/Projects/PWHL_war
         run: python export_js.py "$GITHUB_WORKSPACE/js/pwhl-data.js"

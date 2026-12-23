@@ -63,41 +63,15 @@
       color: var(--text-3);
     }
 
-    /* Season wheel */
-    .season-wheel {
-      display: flex; gap: 0;
+    /* Season and team dropdowns */
+    .filter-select {
+      padding: .45rem .8rem; min-width: 9rem;
+      font-family: inherit; font-size: .85rem; font-weight: 500;
+      color: var(--text-2); background: var(--white);
       border: 1.5px solid var(--border); border-radius: var(--radius);
-      overflow: hidden; background: var(--bg);
+      cursor: pointer;
     }
-    .season-btn {
-      padding: .45rem 1.1rem;
-      font-size: .85rem; font-weight: 500; color: var(--text-2);
-      background: transparent; border: none;
-      cursor: pointer; transition: background var(--t), color var(--t);
-      border-right: 1px solid var(--border);
-      white-space: nowrap;
-      user-select: none;
-    }
-    .season-btn:last-child { border-right: none; }
-    .season-btn:hover { background: var(--blue-pale); color: var(--blue); }
-    .season-btn.active {
-      background: var(--blue); color: var(--white); font-weight: 600;
-    }
-
-    /* Pill filters */
-    .pill-group { display: flex; gap: .4rem; flex-wrap: wrap; }
-    .pill-btn {
-      padding: .35rem .85rem;
-      font-size: .8rem; font-weight: 500;
-      border: 1.5px solid var(--border); border-radius: 100px;
-      background: var(--white); color: var(--text-2);
-      cursor: pointer; transition: all var(--t);
-    }
-    .pill-btn:hover { border-color: var(--blue-light); color: var(--blue); }
-    .pill-btn.active {
-      background: var(--blue); border-color: var(--blue); color: var(--white);
-      font-weight: 600;
-    }
+    .filter-select:hover { border-color: var(--blue-light); }
 
     /* Pos toggle */
     .pos-toggle { display: flex; gap: 0; border: 1.5px solid var(--border); border-radius: var(--radius); overflow: hidden; }
@@ -252,8 +226,7 @@
     @media (max-width: 640px) {
       td.td-owar, td.td-dwar { display: none; }
       thead th.th-owar, thead th.th-dwar { display: none; }
-      .controls-grid { flex-direction: column; }
-      .pill-group { gap: .3rem; }
+      .controls-grid { flex-direction: column; align-items: flex-start; }
     }
   </style>
 </head>
@@ -284,7 +257,7 @@
       </a>
       <div class="war-badge">Sports Analytics</div>
       <h1>PWHL WAR Leaderboard</h1>
-      <p>Wins Above Replacement for PWHL skaters — oWAR from expected goals model using shot quality from on-ice coordinates using logistic regression, dWAR from expected goals agasint (goalie-agnostic) — across all three seasons (2023–24 through 2025–26).</p>
+      <p>Wins Above Replacement for PWHL skaters — oWAR from expected goals model using shot quality from on-ice coordinates using logistic regression, dWAR from expected goals agasint (goalie-agnostic) — across four seasons (2023–24 through 2026–27, in progress).</p>
     </div>
   </div>
 
@@ -293,20 +266,16 @@
     <div class="container">
       <div class="controls-grid">
 
-        <!-- Season wheel -->
+        <!-- Season filter -->
         <div class="control-group">
-          <span class="control-label">Season</span>
-          <div class="season-wheel" id="seasonWheel" role="group" aria-label="Season selector">
-            <button class="season-btn" data-season="2023">2023</button>
-            <button class="season-btn" data-season="2024">2024</button>
-            <button class="season-btn active" data-season="2025">2025</button>
-          </div>
+          <label class="control-label" for="seasonFilter">Season</label>
+          <select class="filter-select" id="seasonFilter"></select>
         </div>
 
         <!-- Team filter -->
         <div class="control-group">
-          <span class="control-label">Team</span>
-          <div class="pill-group" id="teamFilter"></div>
+          <label class="control-label" for="teamFilter">Team</label>
+          <select class="filter-select" id="teamFilter"></select>
         </div>
 
         <!-- Position filter -->
@@ -343,7 +312,7 @@
       <div class="war-chart-wrap">
         <div class="chart-header">
           <span class="chart-title">oWAR/GP vs dWAR/GP</span>
-          <span class="chart-hint">Dashed lines = median + 1 SD (all season players) &nbsp;·&nbsp; min 50 TOI (2025) / 100 TOI (full seasons)</span>
+          <span class="chart-hint">Dashed lines = median + 1 SD (all season players) &nbsp;·&nbsp; min 50 TOI (2025, 2026) / 100 TOI (other views)</span>
         </div>
         <canvas id="warChartCanvas"></canvas>
       </div>
@@ -372,8 +341,8 @@
         Defensive value = residual plus/minus per 60 min (OLS-orthogonalized vs individual offense, then team-adjusted to remove linemate quality effects), weighted at 0.36.
         WAR = oWAR + dWAR (signed — good defense adds value, poor defense subtracts).
         Replacement level = 25th percentile of each component.
-        Goals-per-win: 4.57 (2023), 5.05 (2024), 4.51 (2025).
-        When multiple seasons are selected, WAR is averaged across seasons played.
+        Goals-per-win: 4.57 (2023), 5.05 (2024), 4.51 (2025), goals per game to date (2026).
+        When all seasons are selected, WAR is averaged across seasons played.
         Defensive WAR uses xGA60 (xG against per 60, goalie-agnostic). xGA60 unit-variance normalised, OLS removes o_xG60 + position (is_D) deployment bias, no team-centering, defense_weight=-0.10.
       </div>
     </div>
@@ -393,39 +362,44 @@
     <script>
   (function () {
     // ── State ───────────────────────────────────────────────────────
-    let selectedSeasons = new Set(["2025"]);
+    const SEASONS = Object.keys(PWHL_DATA).sort().reverse();  // newest first
+    let selectedSeasons = new Set([SEASONS[0]]);
     let selectedTeam    = "ALL";
     let selectedPos     = "ALL";
     let sortCol         = "war";
     let sortDir         = -1;  // -1 = desc
 
-    // ── Teams per season ────────────────────────────────────────────
-    function allTeams() {
-      const ts = new Set();
-      for (const [s, rows] of Object.entries(PWHL_DATA)) {
-        rows.forEach(r => ts.add(r.team));
-      }
-      return [...ts].sort();
+    // ── Season and team dropdowns ───────────────────────────────────
+    function seasonName(s) {
+      return s + "-" + String(parseInt(s) + 1).slice(-2);
     }
 
-    // ── Build team filter pills ─────────────────────────────────────
-    function buildTeamFilter() {
-      const wrap = document.getElementById("teamFilter");
-      wrap.innerHTML = "";
-      const teams = allTeams();
-      ["ALL", ...teams].forEach(t => {
-        const btn = document.createElement("button");
-        btn.className = "pill-btn" + (t === selectedTeam ? " active" : "");
-        btn.textContent = t === "ALL" ? "All" : t;
-        btn.dataset.team = t;
-        btn.addEventListener("click", () => {
-          selectedTeam = t;
-          wrap.querySelectorAll(".pill-btn").forEach(b => b.classList.toggle("active", b.dataset.team === t));
-          render();
-        });
-        wrap.appendChild(btn);
+    function buildSeasonFilter() {
+      const sel = document.getElementById("seasonFilter");
+      SEASONS.forEach(s => sel.add(new Option(seasonName(s), s)));
+      sel.add(new Option("All seasons", "ALL"));
+      sel.addEventListener("change", () => {
+        selectedSeasons = new Set(sel.value === "ALL" ? SEASONS : [sel.value]);
+        buildTeamFilter();
+        render();
       });
     }
+
+    // Lists only teams in the selected season(s); falls back to All if the
+    // current team did not play in them.
+    function buildTeamFilter() {
+      const teams = new Set();
+      selectedSeasons.forEach(s => PWHL_DATA[s].forEach(r => teams.add(r.team)));
+      if (!teams.has(selectedTeam)) selectedTeam = "ALL";
+      const sel = document.getElementById("teamFilter");
+      sel.replaceChildren(new Option("All", "ALL"), ...[...teams].sort().map(t => new Option(t, t)));
+      sel.value = selectedTeam;
+    }
+
+    document.getElementById("teamFilter").addEventListener("change", e => {
+      selectedTeam = e.target.value;
+      render();
+    });
 
     // ── Aggregate rows across selected seasons ───────────────────────
     function aggregateRows() {
@@ -527,7 +501,7 @@
 
       // Meta line
       const multi = selectedSeasons.size > 1;
-      const sLabel = [...selectedSeasons].sort().map(s => s + "-" + String(parseInt(s)+1).slice(-2)).join(", ");
+      const sLabel = [...selectedSeasons].sort().map(seasonName).join(", ");
       document.getElementById("warCount").innerHTML =
         `<strong>${sorted.length}</strong> players · Season${selectedSeasons.size > 1 ? "s" : ""}: <strong>${sLabel}</strong>`;
       document.getElementById("warNote").textContent =
@@ -549,10 +523,10 @@
       if (!rows.length) return;
 
       // Double the data-generation TOI floor to filter outliers from the chart
-      // 2025-26 (partial) was generated at 25 min → chart uses 50 min
+      // 2025-26 and 2026-27 (in progress) → chart uses 50 min
       // Full seasons were generated at 50 min → chart uses 100 min
-      const only2025 = selectedSeasons.size === 1 && selectedSeasons.has("2025");
-      const chartMinToi = only2025 ? 50 : 100;
+      const lowToi = selectedSeasons.size === 1 && (selectedSeasons.has("2025") || selectedSeasons.has("2026"));
+      const chartMinToi = lowToi ? 50 : 100;
       const chartRows = rows.filter(r => r.toi >= chartMinToi);
       if (!chartRows.length) return;
 
@@ -697,22 +671,6 @@
       });
     }
 
-    // ── Season wheel ────────────────────────────────────────────────
-    document.getElementById("seasonWheel").addEventListener("click", e => {
-      const btn = e.target.closest(".season-btn");
-      if (!btn) return;
-      const s = btn.dataset.season;
-      if (selectedSeasons.has(s)) {
-        if (selectedSeasons.size === 1) return;  // keep at least 1
-        selectedSeasons.delete(s);
-        btn.classList.remove("active");
-      } else {
-        selectedSeasons.add(s);
-        btn.classList.add("active");
-      }
-      render();
-    });
-
     // ── Position filter ──────────────────────────────────────────────
     document.getElementById("posFilter").addEventListener("click", e => {
       const btn = e.target.closest(".pos-btn");
@@ -740,10 +698,11 @@
       const meta = typeof PWHL_META !== "undefined" ? PWHL_META : null;
       if (!meta || !meta.updated) { el.textContent = ""; return; }
       const d = new Date(meta.updated);
-      el.innerHTML = `<strong>2025 data:</strong> rebuilt automatically · last build ${d.toLocaleDateString(undefined, {month:"short", day:"numeric", year:"numeric"})}`;
+      el.innerHTML = `<strong>2026-27 data:</strong> rebuilt automatically · last build ${d.toLocaleDateString(undefined, {month:"short", day:"numeric", year:"numeric"})}`;
     })();
 
     // ── Init ────────────────────────────────────────────────────────
+    buildSeasonFilter();
     buildTeamFilter();
     render();
   })();
